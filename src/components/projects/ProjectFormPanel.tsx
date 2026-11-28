@@ -10,10 +10,18 @@ import {
 } from '../../api/types';
 import { useSession } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { ensureProjectChannel } from '../../lib/projectChannels';
+import {
+  DEFAULT_TEAM_PRESETS,
+  getTeamIcon,
+  initializeProjectTeams,
+} from '../../lib/projectTeams';
 import { AssigneePicker } from '../tasks/AssigneePicker';
 import { Avatar } from '../ui/Avatar';
 import { Banner } from '../ui/Banner';
 import { Button, IconButton } from '../ui/Button';
+import { Chip } from '../ui/Chip';
+import { Icon } from '../ui/Icon';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { SidePanel } from '../ui/SidePanel';
@@ -32,7 +40,7 @@ interface ProjectFormPanelProps {
 }
 
 export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({ project, onClose, onSaved }) => {
-  const { user } = useSession();
+  const { user, can } = useSession();
   const toast = useToast();
 
   const [name, setName] = useState(project?.name ?? '');
@@ -42,10 +50,31 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({ project, onC
   const [dueDate, setDueDate] = useState(project?.dueDate ?? '');
   const [owner, setOwner] = useState<PersonRef | null>(project?.owner ?? null);
   const [members, setMembers] = useState<PersonRef[]>([]);
+  const [selectedTeams, setSelectedTeams] = useState<string[]>([
+    'Backend Development',
+    'Frontend Development',
+    'Designers',
+  ]);
+  const [customTeamName, setCustomTeamName] = useState('');
 
   const [errors, setErrors] = useState<{ name?: string; dueDate?: string; owner?: string }>({});
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  const toggleTeamPreset = (teamName: string) => {
+    setSelectedTeams((prev) =>
+      prev.includes(teamName) ? prev.filter((t) => t !== teamName) : [...prev, teamName],
+    );
+  };
+
+  const addCustomTeam = () => {
+    const clean = customTeamName.trim();
+    if (!clean) return;
+    if (!selectedTeams.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      setSelectedTeams((prev) => [...prev, clean]);
+    }
+    setCustomTeamName('');
+  };
 
   const save = () => {
     if (!project) {
@@ -87,7 +116,31 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({ project, onC
     setIsSaving(true);
     try {
       const saved = await save();
-      toast.success(project ? 'Project updated.' : 'Project created.');
+      if (!project) {
+        if (selectedTeams.length > 0) {
+          initializeProjectTeams(saved.id, selectedTeams);
+        }
+        let channelName: string | null = null;
+        if (can('createChannel')) {
+          try {
+            const channel = await ensureProjectChannel(
+              saved,
+              user.id,
+              members.map((member) => member.id),
+            );
+            channelName = channel?.channelName ?? null;
+          } catch {
+            // Project creation still succeeds even if channel creation fails or is denied.
+          }
+        }
+        toast.success(
+          channelName
+            ? `Project created with #${channelName} channel.`
+            : 'Project created.',
+        );
+      } else {
+        toast.success('Project updated.');
+      }
       onSaved(saved);
     } catch (error) {
       setIsSaving(false);
@@ -204,6 +257,46 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({ project, onC
             )}
             <p className="mt-1.5 text-small text-text-2">
               Only members and managers can see this project and its tasks.
+            </p>
+          </div>
+        )}
+        {!project && (
+          <div>
+            <p className="label mb-1.5">Project teams</p>
+            <div className="flex flex-wrap gap-2">
+              {[...new Set([...DEFAULT_TEAM_PRESETS, ...selectedTeams])].map((teamName) => (
+                <Chip
+                  key={teamName}
+                  on={selectedTeams.includes(teamName)}
+                  onClick={() => toggleTeamPreset(teamName)}
+                >
+                  <Icon name={getTeamIcon(teamName)} size="sm" />
+                  {teamName}
+                </Chip>
+              ))}
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <div className="grow">
+                <Input
+                  label="Add custom team"
+                  hideLabel
+                  placeholder="Add another team (e.g. DevOps)"
+                  value={customTeamName}
+                  onChange={(e) => setCustomTeamName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomTeam();
+                    }
+                  }}
+                />
+              </div>
+              <Button variant="secondary" onClick={addCustomTeam} disabled={!customTeamName.trim()}>
+                Add
+              </Button>
+            </div>
+            <p className="mt-1.5 text-small text-text-2">
+              Group tasks and contributors by team inside the project.
             </p>
           </div>
         )}

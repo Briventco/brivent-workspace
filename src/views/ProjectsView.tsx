@@ -12,14 +12,17 @@ import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Tabs } from '../components/ui/Tabs';
 import { useSession } from '../context/AuthContext';
+import { getProjectTeams, getTeamIcon, useProjectTeamsVersion } from '../lib/projectTeams';
 import { Link, navigate } from '../lib/router';
 import { useApiQuery } from '../lib/useApiQuery';
 import { formatMonthDay, watDayStart } from '../lib/wat';
 
 const MAX_AVATARS = 4;
+const MAX_TEAMS = 3;
 
 const ProjectCard: React.FC<{ project: Project }> = ({ project }) => {
   const { progress, members } = project;
+  const teams = getProjectTeams(project);
   return (
     <Link to={`/projects/${project.id}`} className="card card-pad block text-text hover:no-underline">
       <div className="flex items-center gap-3 min-w-0">
@@ -31,6 +34,19 @@ const ProjectCard: React.FC<{ project: Project }> = ({ project }) => {
           )}
         </div>
       </div>
+      {teams.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {teams.slice(0, MAX_TEAMS).map((team) => (
+            <span key={team.id} className="tag">
+              <Icon name={getTeamIcon(team.name)} size="sm" />
+              {team.name}
+            </span>
+          ))}
+          {teams.length > MAX_TEAMS && (
+            <span className="tag">+{teams.length - MAX_TEAMS}</span>
+          )}
+        </div>
+      )}
       <div className="mt-4 mb-1.5 flex justify-between text-small">
         <span className="text-text-2">
           {progress.done} of {progress.total} tasks done
@@ -68,6 +84,7 @@ const ProjectCard: React.FC<{ project: Project }> = ({ project }) => {
 
 export const ProjectsView: React.FC = () => {
   const { can } = useSession();
+  useProjectTeamsVersion();
   const canCreate = can('createProject');
   const [status, setStatus] = useState<ProjectStatus>('ACTIVE');
   const [search, setSearch] = useState('');

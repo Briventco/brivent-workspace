@@ -16,6 +16,13 @@ import { Select } from '../components/ui/Select';
 import { useSession } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { nameAndTitle } from '../lib/people';
+import {
+  getProjectTeamConfig,
+  getTaskTeam,
+  getTaskTeamId,
+  setTaskTeam,
+  useProjectTeamsVersion,
+} from '../lib/projectTeams';
 import { Link, navigate } from '../lib/router';
 import { canChangeStatus, canEditDetails, formatDateTime, canComment } from '../lib/tasks';
 import { useDetailTitle } from '../lib/pageTitle';
@@ -46,9 +53,13 @@ const TaskDetails: React.FC<{
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
+  useProjectTeamsVersion();
 
   const canEdit =
     canEditDetails(task, user.id, can) || can('assignTask');
+  const projectTeams = task.projectId ? getProjectTeamConfig(task.projectId).teams : [];
+  const currentTeamId = getTaskTeamId(task.projectId, task) ?? '';
+  const currentTeam = getTaskTeam(task);
 
   const handleStatusChange = async (status: TaskStatus) => {
     const previous = task.status;
@@ -87,6 +98,9 @@ const TaskDetails: React.FC<{
             value: <Link to={`/projects/${task.project.id}`}>{task.project.name}</Link>,
           },
         ]
+      : []),
+    ...(currentTeam && !canEdit
+      ? [{ label: 'Team', value: currentTeam.name }]
       : []),
     { label: 'Deadline', value: task.deadline ? formatDateTime(task.deadline) : 'No deadline' },
     { label: 'Created by', value: nameAndTitle(task.creator) },
@@ -146,6 +160,26 @@ const TaskDetails: React.FC<{
                   options={STATUS_OPTIONS}
                   disabled={isChangingStatus}
                   onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
+                />
+              </div>
+            )}
+            {canEdit && task.projectId && projectTeams.length > 0 && (
+              <div className="mb-5">
+                <Select
+                  label="Team"
+                  value={currentTeamId}
+                  options={[
+                    { value: '', label: 'No specific team' },
+                    ...projectTeams.map((t) => ({ value: t.id, label: t.name })),
+                  ]}
+                  onChange={(e) => {
+                    const nextTeamId = e.target.value || null;
+                    setTaskTeam(task.projectId!, task.id, nextTeamId);
+                    const nextTeam = projectTeams.find((t) => t.id === nextTeamId);
+                    toast.success(
+                      nextTeam ? `Assigned to ${nextTeam.name}.` : 'Removed from team.',
+                    );
+                  }}
                 />
               </div>
             )}

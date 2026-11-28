@@ -1,6 +1,7 @@
 import React from 'react';
 import { STATUS_LABELS, Task } from '../../api/types';
 import { Link } from '../../lib/router';
+import { getTaskTeam, getTeamIcon, useProjectTeamsVersion } from '../../lib/projectTeams';
 import { daysBetween, formatShortDate, watDate } from '../../lib/wat';
 import { PriorityBadge, StatusBadge, StatusIcon } from '../ui/badges';
 import { Icon } from '../ui/Icon';
@@ -59,6 +60,12 @@ interface TaskRowProps {
   stacked?: boolean;
   /** Adds priority to the stacked line, where it matters, like a project's task list. */
   showPriority?: boolean;
+  /** Shows the project's team tag when the task belongs to a team. */
+  showTeam?: boolean;
+  /** Optional link target override (e.g. opening a task inside its project). */
+  to?: string;
+  /** Optional trailing control (e.g. a team menu) kept outside the task link. */
+  trailingAction?: React.ReactNode;
 }
 
 export const TaskRow: React.FC<TaskRowProps> = ({
@@ -66,20 +73,35 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   showAssignee = false,
   stacked = false,
   showPriority = false,
+  showTeam = true,
+  to,
+  trailingAction,
 }) => {
   const { user } = useSession();
+  useProjectTeamsVersion();
+  const team = showTeam ? getTaskTeam(task) : null;
+  const href = to ?? `/tasks/${task.id}`;
   const line = subtitle(task, user.id);
   // Your own list doesn't need your name, but a task you share should say so.
   const showPeople = showAssignee || task.assignees.length > 1;
 
   if (stacked) {
     return (
-      <li>
-        <Link to={`/tasks/${task.id}`} className="li block text-text hover:no-underline">
+      <li className={trailingAction ? 'flex items-center' : undefined}>
+        <Link
+          to={href}
+          className={`li block text-text hover:no-underline ${trailingAction ? 'grow min-w-0' : ''}`}
+        >
           <span className="title block line-clamp-2 break-words">{task.title}</span>
           <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
             <StatusBadge status={task.status} />
             {showPriority && <PriorityBadge priority={task.priority} />}
+            {team && (
+              <span className="tag">
+                <Icon name={getTeamIcon(team.name)} size="sm" />
+                {team.name}
+              </span>
+            )}
             <DeadlineLabel task={task} />
             {showPeople && task.assignees.length > 0 && (
               <span className="ml-auto">
@@ -88,13 +110,14 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             )}
           </span>
         </Link>
+        {trailingAction && <div className="pr-2 sm:pr-3 shrink-0">{trailingAction}</div>}
       </li>
     );
   }
 
   return (
     <li>
-      <Link to={`/tasks/${task.id}`} className="li text-text hover:no-underline">
+      <Link to={href} className="li text-text hover:no-underline">
         <span className="hidden sm:inline-flex shrink-0">
           <StatusBadge status={task.status} />
         </span>

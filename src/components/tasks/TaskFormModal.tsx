@@ -6,6 +6,13 @@ import { PersonRef, PRIORITY_LABELS, Task, TASK_PRIORITIES, TaskPriority } from 
 import { useSession } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useApiQuery } from '../../lib/useApiQuery';
+import { syncUsersToProjectChannel } from '../../lib/projectChannels';
+import {
+  getProjectTeamConfig,
+  getTaskTeamId,
+  setTaskTeam,
+  useProjectTeamsVersion,
+} from '../../lib/projectTeams';
 import { canEditDetails, fromDeadlineInput, toDeadlineInput } from '../../lib/tasks';
 import { Banner } from '../ui/Banner';
 import { Button } from '../ui/Button';
@@ -19,7 +26,7 @@ interface TaskFormModalProps {
   /** Edits this task. Without it, the form creates a new one. */
   task?: Task;
   /** Starting text for a new task, such as one made from a check-in blocker. */
-  prefill?: { title?: string; description?: string; projectId?: string };
+  prefill?: { title?: string; description?: string; projectId?: string; teamId?: string };
   onClose: () => void;
   onSaved: (task: Task) => void;
 }
@@ -44,6 +51,11 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [deadline, setDeadline] = useState(toDeadlineInput(task?.deadline ?? null));
   const [assignees, setAssignees] = useState<PersonRef[]>(task?.assignees ?? []);
   const [projectId, setProjectId] = useState(task?.projectId ?? prefill?.projectId ?? '');
+  const [teamId, setTeamId] = useState<string>(
+    () =>
+      (task ? getTaskTeamId(task.projectId, task) : prefill?.teamId) ?? '',
+  );
+  useProjectTeamsVersion();
 
   const [errors, setErrors] = useState<{
     title?: string;
@@ -61,6 +73,12 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     can('assignTask') && can('viewDirectory');
 
   const projects = useApiQuery((signal) => listAllProjects(signal), []);
+  const selectedProject = (projects.data ?? []).find((project) => project.id === projectId);
+  const projectTeams = selectedProject
+    ? getProjectTeamConfig(selectedProject.id, selectedProject.teams).teams
+    : [];
+  const selectedTeam = projectTeams.find((t) => t.id === teamId) ?? null;
+
   const projectOptions = [
     { value: '', label: 'No project' },
     ...(projects.data ?? [])
@@ -68,6 +86,20 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
       .filter((project) => project.status !== 'COMPLETED' || project.id === task?.projectId)
       .map((project) => ({ value: project.id, label: project.name })),
   ];
+
+  const handleAssignTeamMembers = () => {
+    if (!selectedProject || !selectedTeam) return;
+    const teamMembers = selectedProject.members.filter((m) =>
+      selectedTeam.memberIds.includes(m.id),
+    );
+    if (teamMembers.length === 0) return;
+    const existingIds = new Set(assignees.map((a) => a.id));
+    const toAdd = teamMembers.filter((m) => !existingIds.has(m.id));
+    if (toAdd.length > 0) {
+      setAssignees([...assignees, ...toAdd]);
+      setErrors((current) => ({ ...current, assignee: undefined }));
+    }
+  };
 
   const save = (): Promise<Task | null> => {
     if (!task) {
@@ -99,7 +131,16 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     ) {
       changes.assigneeIds = assignees.map(({ id }) => id);
     }
-    return Object.keys(changes).length > 0 ? updateTask(task.id, changes) : Promise.resolve(null);
+    const previousTeamId = getTaskTeamId(task.projectId, task) ?? '';
+    const teamChanged = teamId !== previousTeamId;
+    if (Object.keys(changes).length > 0) {
+      return updateTask(task.id, changes);
+    }
+    if (teamChanged && task.projectId) {
+      setTaskTeam(task.projectId, task.id, teamId || null);
+      return Promise.resolve({ ...task, teamId: teamId || null });
+    }
+    return Promise.resolve(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -120,6 +161,27 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
     try {
       const saved = await save();
       if (saved) {
+        if (task?.projectId && task.projectId !== saved.projectId) {
+          setTaskTeam(task.projectId, saved.id, null);
+        }
+        if (saved.projectId) {
+          setTaskTeam(saved.projectId, saved.id, teamId || null);
+          const previousIds = new Set(task?.assignees.map((a) => a.id) ?? []);
+          const projectChanged = task && task.projectId !== saved.projectId;
+          const addedAssigneeIds = saved.assignees
+            .map((a) => a.id)
+            .filter((id) => !task || projectChanged || !previousIds.has(id));
+          if (addedAssigneeIds.length > 0) {
+            void syncUsersToProjectChannel({
+              projectId: saved.projectId,
+              projectName: saved.project?.name,
+              project: selectedProject,
+              userIds: addedAssigneeIds,
+              currentUserId: user.id,
+              canCreateChannel: can('createChannel'),
+            }).catch(() => null);
+          }
+        }
         toast.success(task ? 'Task updated.' : 'Task created.');
         onSaved(saved);
       } else {
@@ -195,9 +257,44 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
               optional
               value={projectId}
               options={projectOptions}
-              onChange={(e) => setProjectId(e.target.value)}
+              onChange={(e) => {
+                setProjectId(e.target.value);
+                setTeamId('');
+              }}
               error={errors.project}
             />
+          )}
+
+          {canEdit && projectId && projectTeams.length > 0 && (
+            <div className="space-y-2">
+              <Select
+                label="Team"
+                optional
+                value={teamId}
+                options={[
+                  { value: '', label: 'No specific team' },
+                  ...projectTeams.map((t) => ({ value: t.id, label: t.name })),
+                ]}
+                onChange={(e) => setTeamId(e.target.value)}
+              />
+              {canAssign && selectedTeam && selectedTeam.memberIds.length > 0 && (
+                <div className="flex items-center justify-between gap-2 text-small text-text-2">
+                  <span>
+                    {selectedTeam.memberIds.length}{' '}
+                    {selectedTeam.memberIds.length === 1 ? 'member' : 'members'} in{' '}
+                    {selectedTeam.name}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="group"
+                    onClick={handleAssignTeamMembers}
+                  >
+                    Assign {selectedTeam.name}
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
 
           {canAssign && (
