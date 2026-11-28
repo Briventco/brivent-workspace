@@ -225,7 +225,6 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({ project, onC
           value={status}
           options={STATUS_OPTIONS}
           onChange={(e) => setStatus(e.target.value as ProjectStatus)}
-          helperText={project ? "Projects can't be deleted. Use Completed when it's done." : undefined}
         />
         {!project && (
           <div>

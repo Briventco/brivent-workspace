@@ -59,6 +59,14 @@ export function setStoredProjectChannel(projectId: string, ref: ProjectChannelRe
   writeMap({ ...map, [projectId]: ref });
 }
 
+export function clearStoredProjectChannel(projectId: string): void {
+  const map = readMap();
+  if (!(projectId in map)) return;
+  const next = { ...map };
+  delete next[projectId];
+  writeMap(next);
+}
+
 /** Matches ChannelDialogs' slug rules so project names map cleanly to valid channel names. */
 export function toProjectChannelSlug(projectName: string): string {
   const slug = projectName
