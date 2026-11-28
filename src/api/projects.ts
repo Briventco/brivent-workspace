@@ -63,3 +63,7 @@ export async function addProjectMembers(id: string, userIds: string[]): Promise<
 export async function removeProjectMember(id: string, userId: string): Promise<void> {
   await request<null>(`/projects/${id}/members/${userId}`, { method: 'DELETE' });
 }
+
+export async function deleteProject(id: string): Promise<void> {
+  await request<null>(`/projects/${id}`, { method: 'DELETE' });
+}

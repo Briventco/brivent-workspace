@@ -159,6 +159,15 @@ export function deleteProjectTeam(projectId: string, teamId: string): void {
   writeRaw(projectId, { teams: nextTeams, taskTeams: nextTaskTeams });
 }
 
+export function clearProjectTeams(projectId: string): void {
+  try {
+    localStorage.removeItem(STORAGE_PREFIX + projectId);
+  } catch {
+    // Ignore storage errors.
+  }
+  notifyListeners();
+}
+
 export function setTaskTeam(projectId: string, taskId: string, teamId: string | null): void {
   const current = readRaw(projectId);
   const nextTaskTeams = { ...current.taskTeams };

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ApiError, errorMessage } from '../api/client';
-import { addProjectMembers, getProject, removeProjectMember } from '../api/projects';
+import { addProjectMembers, deleteProject, getProject, removeProjectMember } from '../api/projects';
 import { listEveryTask, listOpenTasks } from '../api/tasks';
 import { Project, ProjectTeam, Task } from '../api/types';
 import { TaskRow } from '../components/dashboard/TaskRow';
@@ -30,6 +30,7 @@ import { useSession } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { nameAndTitle, personTitle } from '../lib/people';
 import {
+  clearStoredProjectChannel,
   ensureProjectChannel,
   ProjectChannelRef,
   resolveProjectChannel,
@@ -38,6 +39,7 @@ import {
 } from '../lib/projectChannels';
 import {
   addProjectTeam,
+  clearProjectTeams,
   DEFAULT_TEAM_PRESETS,
   getMemberTeams,
   getProjectTeamConfig,
@@ -742,7 +744,10 @@ const ProjectPage: React.FC<{ project: Project; onChanged: () => void }> = ({
   onChanged,
 }) => {
   const { user, can } = useSession();
+  const toast = useToast();
   const [isEditing, setIsEditing] = useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [taskModalTeamId, setTaskModalTeamId] = useState<string | null>(null);
   const [isCreatingTask, setIsCreatingTask] = useState(false);
   const [teamModalState, setTeamModalState] = useState<{ open: boolean; team?: ProjectTeam }>({
@@ -806,6 +811,27 @@ const ProjectPage: React.FC<{ project: Project; onChanged: () => void }> = ({
     setIsCreatingTask(true);
   };
 
+  const handleDeleteProject = async () => {
+    setIsDeleting(true);
+    try {
+      await deleteProject(project.id);
+      clearProjectTeams(project.id);
+      clearStoredProjectChannel(project.id);
+      toast.success('Project deleted.');
+      navigate('/projects', { replace: true });
+    } catch (error) {
+      setIsDeleting(false);
+      setIsConfirmingDelete(false);
+      if (error instanceof ApiError && error.status === 404 && error.code === 'NOT_FOUND') {
+        toast.error(
+          'Backend does not expose DELETE /api/projects/:id yet. Add that route on the server to delete projects.',
+        );
+      } else {
+        toast.error(errorMessage(error));
+      }
+    }
+  };
+
   return (
     <>
       <Link to="/projects" className="inline-flex items-center gap-1 font-semibold mb-3">
@@ -843,6 +869,11 @@ const ProjectPage: React.FC<{ project: Project; onChanged: () => void }> = ({
           {canCreateTask && (
             <Button icon="add" onClick={() => openNewTask()}>
               New task
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="danger-ghost" onClick={() => setIsConfirmingDelete(true)}>
+              Delete
             </Button>
           )}
         </div>
@@ -971,6 +1002,17 @@ const ProjectPage: React.FC<{ project: Project; onChanged: () => void }> = ({
           tasks.reload();
           onChanged();
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={isConfirmingDelete}
+        title="Delete project?"
+        description={`"${project.name}" will be permanently deleted. This can't be undone.`}
+        confirmLabel="Delete project"
+        confirmVariant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleDeleteProject}
+        onClose={() => setIsConfirmingDelete(false)}
       />
     </>
   );
