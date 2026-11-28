@@ -5,6 +5,7 @@ import { MAX_ASSIGNEES, Task, TaskAssignee } from '../../api/types';
 import { useSession } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { personTitle } from '../../lib/people';
+import { syncUsersToProjectChannel } from '../../lib/projectChannels';
 import { formatDateTime } from '../../lib/tasks';
 import { Avatar } from '../ui/Avatar';
 import { IconButton } from '../ui/Button';
@@ -21,7 +22,7 @@ interface TaskAssigneesProps {
 }
 
 export const TaskAssignees: React.FC<TaskAssigneesProps> = ({ task, onChanged }) => {
-  const { can } = useSession();
+  const { user, can } = useSession();
   const toast = useToast();
   const [isBusy, setIsBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -34,6 +35,16 @@ export const TaskAssignees: React.FC<TaskAssigneesProps> = ({ task, onChanged })
     setIsBusy(true);
     try {
       await setTaskAssignees(task.id, next);
+      const addedIds = next.filter((id) => !ids.includes(id));
+      if (task.projectId && addedIds.length > 0) {
+        void syncUsersToProjectChannel({
+          projectId: task.projectId,
+          projectName: task.project?.name,
+          userIds: addedIds,
+          currentUserId: user.id,
+          canCreateChannel: can('createChannel'),
+        }).catch(() => null);
+      }
       toast.success(message);
       onChanged();
     } catch (error) {

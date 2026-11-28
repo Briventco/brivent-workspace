@@ -101,6 +101,8 @@ export interface Task {
   assignees: TaskAssignee[];
   projectId: string | null;
   project: Named | null;
+  teamId?: string | null;
+  team?: Named | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -185,6 +187,12 @@ export interface ProjectMember extends PersonRef {
   role: Role;
 }
 
+export interface ProjectTeam {
+  id: string;
+  name: string;
+  memberIds: string[];
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -195,6 +203,7 @@ export interface Project {
   dueDate: string | null;
   owner: PersonRef;
   members: ProjectMember[];
+  teams?: ProjectTeam[];
   progress: { total: number; done: number; overdue: number };
   createdAt: string;
   updatedAt: string;

@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon } from '../ui/Icon';
 import { STATUS_LABELS, Task, TASK_STATUSES, TaskStatus } from '../../api/types';
 import { Link } from '../../lib/router';
+import { getTaskTeam, getTeamIcon, useProjectTeamsVersion } from '../../lib/projectTeams';
 import { formatDateTime } from '../../lib/tasks';
 import { PriorityBadge, StatusBadge } from '../ui/badges';
 import { Select } from '../ui/Select';
@@ -21,31 +22,41 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   canChangeStatus,
   onStatusChange,
   busyTaskId,
-}) => (
-  <ul className="divide-y divide-border">
-    {tasks.map((task) => (
-      <li
-        key={task.id}
-        className="px-4 sm:px-5 py-3 flex flex-col gap-3 sm:flex-row sm:items-center"
-      >
-        <div className="flex-1 min-w-0">
-          <Link
-            to={`/tasks/${task.id}`}
-            className="block font-semibold text-text break-words rounded"
+}) => {
+  useProjectTeamsVersion();
+  return (
+    <ul className="divide-y divide-border">
+      {tasks.map((task) => {
+        const team = getTaskTeam(task);
+        return (
+          <li
+            key={task.id}
+            className="px-4 sm:px-5 py-3 flex flex-col gap-3 sm:flex-row sm:items-center"
           >
-            {task.title}
-          </Link>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small text-text-2">
-            {task.project && (
+            <div className="flex-1 min-w-0">
               <Link
-                to={`/projects/${task.project.id}`}
-                className="inline-flex items-center gap-1.5 text-text-2"
+                to={`/tasks/${task.id}`}
+                className="block font-semibold text-text break-words rounded"
               >
-                <Icon name="folder_open" size="sm" />
-                {task.project.name}
+                {task.title}
               </Link>
-            )}
-            <PriorityBadge priority={task.priority} />
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small text-text-2">
+                {task.project && (
+                  <Link
+                    to={`/projects/${task.project.id}`}
+                    className="inline-flex items-center gap-1.5 text-text-2"
+                  >
+                    <Icon name="folder_open" size="sm" />
+                    {task.project.name}
+                  </Link>
+                )}
+                {team && (
+                  <span className="tag">
+                    <Icon name={getTeamIcon(team.name)} size="sm" />
+                    {team.name}
+                  </span>
+                )}
+                <PriorityBadge priority={task.priority} />
             {task.isOverdue && (
               <span className="overdue">
                 <Icon name="schedule" size="sm" />
@@ -75,8 +86,10 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           ) : (
             <StatusBadge status={task.status} />
           )}
-        </div>
-      </li>
-    ))}
-  </ul>
-);
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
